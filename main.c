@@ -12,7 +12,10 @@
 #include <orbis/Net.h>
 #include <orbis/Ssl.h>
 #include <orbis/Http.h>
+/* evita conflito de pid_t com o libjbc */
+#define pid_t jbc_pid_t
 #include "jailbreak.h"
+#undef pid_t
 
 /* Link do seu catalogo */
 #define CATALOGO "https://raw.githubusercontent.com/felipelujan2013-lab/Lojapeej/main/catalogo.txt"
@@ -20,12 +23,19 @@
 static int tpl;
 static char lista[16384];
 
+static void iniciar_dialogo(OrbisMsgDialogParam *p) {
+    memset(p, 0, sizeof(*p));
+    p->baseParam.size = sizeof(p->baseParam);
+    p->baseParam.magic = (uint32_t)(ORBIS_COMMON_DIALOG_MAGIC_NUMBER + (uint64_t)&p->baseParam);
+    p->size = sizeof(*p);
+}
+
 /* 1 = Sim, 0 = Nao */
 static int perguntar(const char *texto) {
     OrbisMsgDialogParam p;
     OrbisMsgDialogUserMessageParam m;
     OrbisMsgDialogResult r;
-    OrbisMsgDialogParamInitialize(&p);
+    iniciar_dialogo(&p);
     memset(&m, 0, sizeof(m));
     memset(&r, 0, sizeof(r));
     m.msg = texto;
