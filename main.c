@@ -22,6 +22,7 @@
 
 static int tpl;
 static char lista[16384];
+static int erro, etapa;
 
 static void iniciar_dialogo(OrbisMsgDialogParam *p) {
     memset(p, 0, sizeof(*p));
@@ -59,10 +60,15 @@ static int baixar(const char *url, const char *destino, char *buf, size_t max) {
     FILE *f = NULL;
 
     conn = sceHttpCreateConnectionWithURL(tpl, url, 1);
-    if (conn < 0) return 0;
+    erro = 0; etapa = 1;
+    if (conn < 0) { erro = conn; return 0; }
     req = sceHttpCreateRequestWithURL(conn, 0, url, 0);
-    if (req < 0 || sceHttpSendRequest(req, NULL, 0) < 0) goto fim;
+    etapa = 2;
+    if (req < 0) { erro = req; goto fim; }
+    etapa = 3;
+    if ((erro = sceHttpSendRequest(req, NULL, 0)) < 0) goto fim;
     sceHttpGetStatusCode(req, &status);
+    etapa = 4; erro = status;
     if (status != 200) goto fim;
     if (destino && !(f = fopen(destino, "wb"))) goto fim;
 
@@ -110,25 +116,40 @@ int main(void) {
     tpl = sceHttpCreateTemplate(http, "PeekLoja/1.0", 2, 1);
 
     if (!baixar(CATALOGO, NULL, lista, sizeof(lista))) {
-        perguntar("Nao consegui baixar o catalogo. Verifique a internet e o link.");
+        snprintf(texto, sizeof(texto), "Nao consegui baixar o catalogo.\nEtapa %d, erro 0x%08X\nRede %d %d %d %d", etapa, (unsigned)erro, net, ssl, http, tpl);
+        perguntar(texto);
     } else {
         /* cada linha: Nome|URL do pkg */
-        for (char *linha = strtok(lista, "\r\n"); linha; linha = strtok(NULL, "\r\n")) {
+        static char *nomes[100], *urls[100];
+        int qtd = 0;
+        for (char *linha = strtok(lista, "\r\n"); linha && qtd < 100; linha = strtok(NULL, "\r\n")) {
             char *url = strchr(linha, '|');
             if (linha[0] == '#' || !url) continue;
             *url++ = 0;
-            snprintf(texto, sizeof(texto), "%s\n\nBaixar este jogo?", linha);
-            if (!perguntar(texto)) continue;
+            nomes[qtd] = linha;
+            urls[qtd++] = url;
+        }
+        if (qtd == 0) perguntar("O catalogo esta vazio.");
 
-            const char *nome = strrchr(url, '/');
+        /* mostra a lista; Sim baixa o marcado, Nao passa para o proximo */
+        for (int sel = 0; qtd > 0; ) {
+            int ini = sel / 5 * 5;
+            int n = snprintf(texto, sizeof(texto), "JOGOS (%d de %d)\n\n", sel + 1, qtd);
+            for (int k = ini; k < qtd && k < ini + 5; k++)
+                n += snprintf(texto + n, sizeof(texto) - n, "%s %.40s\n",
+                              k == sel ? ">>" : "      ", nomes[k]);
+            snprintf(texto + n, sizeof(texto) - n, "\nSim = baixar   Nao = proximo");
+
+            if (!perguntar(texto)) { sel = (sel + 1) % qtd; continue; }
+
+            const char *nome = strrchr(urls[sel], '/');
             nome = nome ? nome + 1 : "jogo.pkg";
             snprintf(caminho, sizeof(caminho), "/data/pkg/%s", nome);
             /* a tela fica parada enquanto baixa */
-            int ok = baixar(url, caminho, NULL, 0);
+            int ok = baixar(urls[sel], caminho, NULL, 0);
             perguntar(ok ? "Baixado! Instale pelo Package Installer do GoldHEN."
                          : "Falha no download.");
         }
-        perguntar("Fim do catalogo. Feche o app pelo botao PS.");
     }
     for (;;) sceKernelUsleep(100000);
 }
