@@ -1,0 +1,33 @@
+name: Gerar PKG
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ubuntu:20.04
+    env:
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: 1
+    steps:
+      - name: Dependencias
+        run: apt-get update && apt-get install -y clang lld make git curl ca-certificates libssl1.1
+      - uses: actions/checkout@v4
+      - name: Compilar
+        shell: bash
+        run: |
+          set -e
+          URL=$(curl -s https://api.github.com/repos/OpenOrbis/OpenOrbis-PS4-Toolchain/releases/latest | grep -o 'https://[^"]*\.tar\.gz' | head -1)
+          mkdir /tmp/oo && curl -L "$URL" | tar xz -C /tmp/oo
+          SAMPLE=$(find /tmp/oo -type d -path '*samples/hello_world' | head -1)
+          export OO_PS4_TOOLCHAIN=$(dirname $(dirname $SAMPLE))
+          chmod +x $OO_PS4_TOOLCHAIN/bin/linux/*
+          git clone --depth 1 https://github.com/sleirsgoevy/ps4-libjbc /tmp/jbc
+          SRC=$(dirname $(find $SAMPLE -name main.cpp | head -1))
+          rm $SRC/*.cpp
+          cp main.c /tmp/jbc/*.c /tmp/jbc/*.h $SRC/
+          cd $SAMPLE
+          make TITLE="Peek Loja" TITLE_ID=PEEK00001 CONTENT_ID=IV0000-PEEK00001_00-PEEKLOJA00000000 \
+            LIBS="-lc -lkernel -lSceUserService -lSceSystemService -lSceSysmodule -lSceNet -lSceSsl -lSceHttp -lSceCommonDialog -lSceMsgDialog"
+          cp *.pkg $GITHUB_WORKSPACE/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: peek-loja-pkg
+          path: "*.pkg"
